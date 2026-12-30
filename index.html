@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Guess the Number</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #1e293b; color: #f8fafc; display: flex;
+      justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .box { background: #334155; padding: 28px; border-radius: 12px; width: 320px; max-width: 85vw;
+      text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+    .highscore-tag { background: #0f172a; color: #facc15; padding: 10px; border-radius: 8px;
+      font-weight: bold; margin: 14px 0; line-height: 1.6; white-space: pre-line; }
+    input { width: 80%; padding: 10px; margin: 12px 0; border-radius: 6px; border: none;
+      font-size: 16px; text-align: center; }
+    button { padding: 10px 16px; border: none; border-radius: 6px; background: #38bdf8;
+      color: #0f172a; font-weight: bold; cursor: pointer; margin: 4px; }
+    button:hover { background: #7dd3fc; }
+    button:disabled, input:disabled { opacity: 0.5; cursor: default; }
+    .btn-menu { width: 85%; padding: 12px; font-size: 15px; margin: 6px 0; }
+    .btn-secondary { background: #94a3b8; }
+    .btn-secondary:hover { background: #cbd5e1; }
+    #message { margin-top: 14px; min-height: 40px; font-weight: bold; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div id="main-menu">
+      <h2>Guess the Number</h2>
+      <div class="highscore-tag" id="highscore-display"></div>
+      <button type="button" class="btn-menu" onclick="startGame('easy')">Easy (1–50, 10 tries)</button>
+      <button type="button" class="btn-menu" onclick="startGame('medium')">Medium (1–100, 7 tries)</button>
+      <button type="button" class="btn-menu" onclick="startGame('hard')">Hard (1–500, 9 tries)</button>
+      <button type="button" class="btn-menu btn-secondary" onclick="resetHighScore()">Reset high scores</button>
+      <button type="button" class="btn-menu btn-secondary" id="sound-btn" onclick="toggleSound()">Sound: on</button>
+    </div>
+
+    <div id="game-screen" class="hidden">
+      <h2 id="game-title"></h2>
+      <p>Enter your guess:</p>
+      <input type="number" id="guess-input" min="1" />
+      <br />
+      <button type="button" id="guess-btn" onclick="checkGuess()">Guess</button>
+      <button type="button" onclick="restartGame()">Restart</button>
+      <button type="button" class="btn-secondary" onclick="backToMenu()">Menu</button>
+      <p id="message" aria-live="polite"></p>
+      <p id="attempts"></p>
+    </div>
+  </div>
+
+  <script>
+    const LEVELS = {
+      easy:   { name: "Easy",   max: 50,  tries: 10, close: 3 },
+      medium: { name: "Medium", max: 100, tries: 7,  close: 5 },
+      hard:   { name: "Hard",   max: 500, tries: 9,  close: 15 }
+    };
+    const $ = id => document.getElementById(id);
+    let level = "medium", target = 0, attemptsCount = 0, gameOver = false;
+    let soundOn = true, audio = null;
+
+    function load(key) {
+      try { return Number(localStorage.getItem(key)) || null; } catch (e) { return null; }
+    }
+    function save(key, value) {
+      try {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch (e) {}
+    }
+
+    // The old single high score counts as the Medium one
+    const best = {
+      easy: load("guess-best-easy"),
+      medium: load("guess-best-medium") || load("highScoreGuessNumber"),
+      hard: load("guess-best-hard")
+    };
+
+    function updateHighScoreDisplay() {
+      $("highscore-display").textContent = "High scores\n" + Object.keys(LEVELS)
+        .map(k => LEVELS[k].name + ": " + (best[k] ? best[k] + (best[k] === 1 ? " attempt" : " attempts") : "none yet"))
+        .join("\n");
+    }
+
+    function resetHighScore() {
+      for (const k in LEVELS) { best[k] = null; save("guess-best-" + k, null); }
+      save("highScoreGuessNumber", null);
+      updateHighScoreDisplay();
+    }
+
+    function beep(notes) {
+      if (!soundOn) return;
+      try {
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        audio.resume();
+        notes.forEach((freq, i) => {
+          const osc = audio.createOscillator(), gain = audio.createGain();
+          const t = audio.currentTime + i * 0.12;
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.12, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+          osc.connect(gain).connect(audio.destination);
+          osc.start(t);
+          osc.stop(t + 0.11);
+        });
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      soundOn = !soundOn;
+      $("sound-btn").textContent = "Sound: " + (soundOn ? "on" : "off");
+    }
+
+    function startGame(chosen) {
+      level = chosen;
+      $("main-menu").classList.add("hidden");
+      $("game-screen").classList.remove("hidden");
+      restartGame();
+    }
+
+    function backToMenu() {
+      updateHighScoreDisplay();
+      $("game-screen").classList.add("hidden");
+      $("main-menu").classList.remove("hidden");
+    }
+
+    function showAttempts() {
+      $("attempts").textContent = "Attempts: " + attemptsCount + " / " + LEVELS[level].tries;
+    }
+
+    function endGame(text) {
+      gameOver = true;
+      $("guess-input").disabled = $("guess-btn").disabled = true;
+      $("message").textContent = text + " Press Restart to play again.";
+    }
+
+    function checkGuess() {
+      if (gameOver) return;
+      const { max, tries, close } = LEVELS[level];
+      const input = $("guess-input");
+      const value = Number(input.value);
+
+      if (!Number.isInteger(value) || value < 1 || value > max) {
+        $("message").textContent = "Please enter a whole number between 1 and " + max + ".";
+        return;
+      }
+
+      attemptsCount++;
+      showAttempts();
+
+      if (value === target) {
+        const isNew = !best[level] || attemptsCount < best[level];
+        if (isNew) { best[level] = attemptsCount; save("guess-best-" + level, attemptsCount); }
+        beep([523, 659, 784, 1047]);
+        endGame((isNew ? "New high score! " : "Awesome! ") + "The number was " + target + ".");
+        return;
+      }
+
+      if (attemptsCount >= tries) {
+        beep([300, 220, 150]);
+        endGame("Out of tries! The number was " + target + ".");
+        return;
+      }
+
+      const low = value < target;
+      const near = Math.abs(value - target) <= close;
+      $("message").textContent = (near ? "So close! " : "") +
+        (low ? "Too low! Try a higher number." : "Too high! Try a lower number.");
+      beep(near ? [700, 700] : [low ? 330 : 440]);
+      input.value = "";
+      input.focus();
+    }
+
+    function restartGame() {
+      const { name, max } = LEVELS[level];
+      target = Math.floor(Math.random() * max) + 1;
+      attemptsCount = 0;
+      gameOver = false;
+      $("game-title").textContent = name + " (1–" + max + ")";
+      $("guess-input").max = max;
+      $("guess-input").disabled = $("guess-btn").disabled = false;
+      $("guess-input").value = "";
+      $("message").textContent = "";
+      showAttempts();
+      $("guess-input").focus();
+    }
+
+    $("guess-input").addEventListener("keydown", e => { if (e.key === "Enter") checkGuess(); });
+    updateHighScoreDisplay();
+  </script>
+</body>
+</html>
